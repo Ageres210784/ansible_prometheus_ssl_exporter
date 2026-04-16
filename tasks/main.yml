@@ -11,6 +11,8 @@
   with_items:
     - "{{ ssl_exporter_config_dir }}"
     - "{{ ssl_exporter_config_dir }}/sources"
+  when:
+    - not ssl_exporter_run_in_swarm
 
 - name: Copy ssl_exporter config file
   template:
@@ -19,10 +21,20 @@
     mode: 0644
     owner: root
     group: root
+  when:
+    - not ssl_exporter_run_in_swarm
 
 - name: Include docker-related tasks
   include_tasks: run_in_docker.yml
-  when: ssl_exporter_run_in_docker
+  when:
+    - ssl_exporter_run_in_docker
+    - not ssl_exporter_run_in_swarm
+
+- name: Include docker-swarm tasks
+  include_tasks: run_in_swarm.yml
+  when:
+    - ssl_exporter_run_in_docker
+    - ssl_exporter_run_in_swarm
 
 - name: Include standalone tasks
   include_tasks: run_standalone.yml

@@ -1,0 +1,78 @@
+---
+- name: Ensure pip installation
+  package:
+    name: "python3-pip"
+    state: present
+
+- name: Install newer version of pip itself
+  pip:
+    name: "pip"
+    state: latest
+    executable: pip3
+  when:
+    - ansible_distribution | lower  == "ubuntu"
+    - ansible_distribution_major_version != "24"
+
+- name: Install jsondiff from pip
+  pip:
+    name: "jsondiff"
+    state: present
+    executable: pip3
+  when:
+    - ansible_distribution | lower  == "ubuntu"
+    - ansible_distribution_major_version != "24"
+
+- name: Ensure jsondiff
+  package:
+    name: "python3-jsondiff"
+    state: present
+  when:
+    - ansible_distribution | lower  == "ubuntu"
+    - ansible_distribution_major_version == "24"
+
+- name: Check if config-file has changes
+  community.docker.docker_config:
+    name: ssl-exporter-config
+    data: "modules: {{ ssl_exporter_config | to_nice_json }}"
+  check_mode: yes
+  register: config_changes
+
+- name: Delete service
+  community.docker.docker_swarm_service:
+    state: absent
+    name: "{{ ssl_exporter_stack_name }}_ssl_exporter"
+  when: config_changes.changed
+
+- name: Update config
+  community.docker.docker_config:
+    name: ssl-exporter-config
+    data: "modules: {{ ssl_exporter_config | to_nice_json }}"
+    state: present
+  when: config_changes.changed
+
+- name: Deploy docker ssl_exporter container in swarm
+  community.docker.docker_stack:
+    state: present
+    name: "{{ ssl_exporter_stack_name }}"
+    with_registry_auth: yes
+    compose:
+      - services:
+          ssl_exporter:
+            image: "{{ ssl_exporter_docker_image }}"
+            command: "--config.file=/config/config.yml"
+            hostname: !unsafe "{{.Service.Name}}-{{.Node.Hostname}}"
+            labels: "{{ ssl_exporter_docker_labels }}"
+            ports: "{{ [ ssl_exporter_host_port ~ ':9219' ] if ssl_exporter_add_port else [] }}"
+            configs:
+              - source: ssl-exporter-config
+                target: /config/config.yml
+            volumes: "{{ ssl_exporter_swarm_volumes }}"
+            extra_hosts: "{{ ssl_exporter_extra_hosts }}"
+            deploy: "{{ ssl_exporter_swarm_deploy }}"
+        configs:
+          ssl-exporter-config:
+            external: true
+        networks:
+          default:
+            name: "{{ ssl_exporter_docker_network_name }}"
+            external: True
